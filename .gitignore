@@ -1,0 +1,4 @@
+/terraform-provider-opensase
+*.tfstate*
+.terraform/
+token.txt
