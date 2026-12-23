@@ -40,7 +40,7 @@ func (p *opensase) Schema(_ context.Context, _ provider.SchemaRequest, resp *pro
 			"url": schema.StringAttribute{Optional: true,
 				MarkdownDescription: "Control Plane address, `https://host[:port]`. Default: `OPENSASE_URL`."},
 			"token": schema.StringAttribute{Optional: true, Sensitive: true,
-				MarkdownDescription: "Tenant admin token. The role `policy-editor` is enough for `opensase_policy`; sites and retention need `admin`. The super-admin token is refused. Default: `OPENSASE_TOKEN`."},
+				MarkdownDescription: "Tenant admin token. The role `policy-editor` is enough for `opensase_policy`; the other resources need `admin`. The super-admin token is refused. Default: `OPENSASE_TOKEN`."},
 			"ca_cert_pem": schema.StringAttribute{Optional: true,
 				MarkdownDescription: "Root CA of the Control Plane, as PEM text. Default: the file named by `OPENSASE_CA`, or else the system roots."},
 		},
@@ -92,7 +92,7 @@ func (p *opensase) Configure(ctx context.Context, req provider.ConfigureRequest,
 }
 
 func (p *opensase) Resources(context.Context) []func() resource.Resource {
-	return []func() resource.Resource{newPolicyResource, newSiteResource, newRetentionResource}
+	return []func() resource.Resource{newPolicyResource, newSiteResource, newRetentionResource, newOIDCResource, newSAMLResource}
 }
 
 func (p *opensase) DataSources(context.Context) []func() datasource.DataSource {
