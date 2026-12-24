@@ -61,7 +61,7 @@ func New(ctx context.Context, baseURL, token string, caPEM []byte) (*Client, err
 		Role     string `json:"role"`
 		TenantID string `json:"tenantId"`
 	}
-	if _, err := c.do(ctx, http.MethodGet, "/v1/admin/whoami", "", nil, &who); err != nil {
+	if _, err := c.do(ctx, http.MethodGet, "/v1/admin/whoami", "", "", nil, &who); err != nil {
 		return nil, fmt.Errorf("check the token: %w", err)
 	}
 	if who.Role != "tenant" || who.TenantID == "" {
@@ -76,10 +76,19 @@ func (c *Client) Tenant() string { return c.tenant }
 
 // Do calls a path below the tenant. ifMatch may be empty. It returns the ETag of the reply.
 func (c *Client) Do(ctx context.Context, method, path, ifMatch string, in, out any) (string, error) {
-	return c.do(ctx, method, "/v1/admin/tenants/"+url.PathEscape(c.tenant)+path, ifMatch, in, out)
+	return c.do(ctx, method, c.path(path), "If-Match", ifMatch, in, out)
 }
 
-func (c *Client) do(ctx context.Context, method, path, ifMatch string, in, out any) (string, error) {
+// Create is a PUT that fails with ErrChanged if the object exists already. A Control Plane
+// before 1.3 replaces it.
+func (c *Client) Create(ctx context.Context, path string, in, out any) (string, error) {
+	return c.do(ctx, http.MethodPut, c.path(path), "If-None-Match", "*", in, out)
+}
+
+func (c *Client) path(p string) string { return "/v1/admin/tenants/" + url.PathEscape(c.tenant) + p }
+
+// do sends the condition header when its value is not empty.
+func (c *Client) do(ctx context.Context, method, path, condition, value string, in, out any) (string, error) {
 	var body io.Reader
 	if in != nil {
 		b, err := json.Marshal(in)
@@ -96,8 +105,8 @@ func (c *Client) do(ctx context.Context, method, path, ifMatch string, in, out a
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if ifMatch != "" {
-		req.Header.Set("If-Match", ifMatch)
+	if value != "" {
+		req.Header.Set(condition, value)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {

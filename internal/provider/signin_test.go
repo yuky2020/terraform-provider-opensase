@@ -156,6 +156,52 @@ func TestSAML(t *testing.T) {
 	}
 }
 
+// A change made between the plan and the apply stops the apply.
+func TestSignInChangedAfterPlan(t *testing.T) {
+	call, f := startServer(t)
+	portal := func(clientID string) func() {
+		return call(http.MethodPut, "/oidc", `{"issuer":"https://idp.example.com","clientId":"`+clientID+`","groupRoles":{"sase-admins":"admin"}}`)
+	}
+	portal("probe")()
+	etag, err := testClient(t).Do(t.Context(), http.MethodGet, "/oidc", "", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if etag == "" {
+		t.Skip("this Control Plane has no versions of the sign-in")
+	}
+	call(http.MethodDelete, "/oidc", "")()
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories,
+		Steps: []resource.TestStep{
+			{Config: oidcHCL("a", "", "admin"), ConfigPlanChecks: plan(planHook(portal("portal"))), ExpectError: regexp.MustCompile("already has OIDC sign-in")},
+			{PreConfig: call(http.MethodDelete, "/oidc", ""), Config: oidcHCL("a", "", "admin")},
+			{Config: oidcHCL("b", "", "admin"), ConfigPlanChecks: plan(planHook(portal("portal"))), ExpectError: regexp.MustCompile("changed after the plan")},
+			// The next plan starts from the change, and its apply goes through; so does the one after it.
+			{Config: oidcHCL("b", "", "admin"), ConfigPlanChecks: plan(plancheck.ExpectResourceAction("opensase_oidc.o", plancheck.ResourceActionUpdate))},
+			{Config: oidcHCL("c", "", "admin")},
+			{Config: oidcHCL("c", "", "admin"), Destroy: true, ConfigPlanChecks: plan(planHook(portal("portal"))), ExpectError: regexp.MustCompile("changed after the plan")},
+			{Config: oidcHCL("c", "", "admin")},
+		},
+	})
+	if f != nil && f.oidc != nil {
+		t.Error("destroy left the OIDC sign-in")
+	}
+}
+
+// Before 1.3 the Control Plane sends no ETag: everything else still works.
+func TestSignInWithoutETag(t *testing.T) {
+	_, f := startServer(t)
+	if f == nil {
+		t.Skip("the other tests cover a real Control Plane")
+	}
+	f.noETag = true
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: factories,
+		Steps:                    []resource.TestStep{{Config: oidcHCL("a", "", "admin")}, {Config: oidcHCL("b", "", "admin")}},
+	})
+}
+
 // tenantID asks the Control Plane for the tenant of the test token, which is the import ID.
 func tenantID(t *testing.T) resource.ImportStateIdFunc {
 	return func(*terraform.State) (string, error) { return testClient(t).Tenant(), nil }

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -38,6 +39,27 @@ type fake struct {
 	oidc      *oidc
 	saml      *saml
 	secrets   []string // the client secret of each write, "" when it was left out
+	noETag    bool     // like a Control Plane before 1.3: no versions of the sign-in
+	version   int
+}
+
+// signIn applies the conditions of a request for the sign-in and sets the ETag of the reply.
+// It reports whether the request may go on.
+func (f *fake) signIn(w http.ResponseWriter, r *http.Request, exists bool) bool {
+	if f.noETag {
+		return true
+	}
+	tag := func() string { return fmt.Sprintf(`"v%d"`, f.version) }
+	match := r.Header.Get("If-Match")
+	if match != "" && (!exists || match != tag()) || exists && r.Header.Get("If-None-Match") == "*" {
+		w.WriteHeader(412)
+		return false
+	}
+	if r.Method == "PUT" {
+		f.version++
+	}
+	w.Header().Set("ETag", tag())
+	return true
 }
 
 func etagOf(b []byte) string {
@@ -97,6 +119,9 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reply(409, map[string]string{"error": "SAML is configured"})
 			return
 		}
+		if !f.signIn(w, r, f.oidc != nil) {
+			return
+		}
 		f.secrets = append(f.secrets, v.ClientSecret)
 		v.HasSecret = v.ClientSecret != "" || f.oidc != nil && f.oidc.HasSecret
 		v.ClientSecret, v.RedirectURL = "", "https://cp.example/callback"
@@ -104,6 +129,7 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(200, v)
 	case p == "/oidc" && f.oidc == nil, p == "/saml" && f.saml == nil && r.Method != "PUT":
 		reply(404, map[string]string{"error": "not configured"})
+	case (p == "/oidc" || p == "/saml") && r.Method != "PUT" && !f.signIn(w, r, true):
 	case p == "/oidc" && r.Method == "DELETE":
 		f.oidc = nil
 		w.WriteHeader(204)
@@ -114,6 +140,9 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(body, &v)
 		if f.oidc != nil {
 			reply(409, map[string]string{"error": "OIDC is configured"})
+			return
+		}
+		if !f.signIn(w, r, f.saml != nil) {
 			return
 		}
 		v.IDPMetadataXML = strings.TrimSpace(v.IDPMetadataXML)
