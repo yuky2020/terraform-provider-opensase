@@ -25,5 +25,5 @@ provider "opensase" {
 ### Optional
 
 - `ca_cert_pem` (String) Root CA of the Control Plane, as PEM text. Default: the file named by `OPENSASE_CA`, or else the system roots.
-- `token` (String, Sensitive) Tenant admin token. The role `policy-editor` is enough for `opensase_policy`; sites and retention need `admin`. The super-admin token is refused. Default: `OPENSASE_TOKEN`.
+- `token` (String, Sensitive) Tenant admin token. The role `policy-editor` is enough for `opensase_policy`; the other resources need `admin`. The super-admin token is refused. Default: `OPENSASE_TOKEN`.
 - `url` (String) Control Plane address, `https://host[:port]`. Default: `OPENSASE_URL`.

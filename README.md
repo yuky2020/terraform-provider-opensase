@@ -1,7 +1,7 @@
 # Terraform provider for OpenSASE
 
 Manages a tenant of an [OpenSASE](https://github.com/yuky2020/opensase) Control Plane with Terraform
-or OpenTofu: the policy, the branch sites and the data retention.
+or OpenTofu: the policy, the branch sites, the data retention and the sign-in with OIDC or SAML.
 
 **Status: in development, not published yet.** There is no release and it is not in a registry. The
 design is [ADR-0064](https://github.com/yuky2020/opensase/blob/main/docs/adr/0064-terraform-provider.md).
@@ -32,8 +32,8 @@ resource "opensase_site" "milan" {
 }
 ```
 
-Create the token with the smallest role that works: `policy-editor` for the policy, `admin` for sites
-and retention.
+Create the token with the smallest role that works: `policy-editor` for the policy, `admin` for
+everything else.
 
 ```bash
 opensasectl admin-token add -tenant acme -name terraform -role policy-editor -token-out token.txt
@@ -41,13 +41,17 @@ opensasectl admin-token add -tenant acme -name terraform -role policy-editor -to
 
 ## What to expect
 
-- **Existing policy:** the provider does not replace a policy it does not know. Import it first:
+- **Existing policy or sign-in:** the provider does not replace one it does not know. Import it first:
   `terraform import opensase_policy.main acme`.
 - **Changes in the portal:** the next plan shows them. If somebody saves the policy between the plan
   and the apply, the apply stops and writes nothing.
-- **Destroy:** the policy and the retention stay in force. Only sites are deleted.
+- **Destroy:** the policy and the retention stay in force. Sites and the
+  OIDC or SAML sign-in are deleted: keep another way into the portal.
+- **From OIDC to SAML, or back:** a tenant has one of the two. Remove the first in one apply and add
+  the second in the next.
 - **Secrets:** the provider does not manage objects that return a secret, because Terraform would
-  keep it in the state file. The policy itself is in the state: protect the state like the policy.
+  keep it in the state file. The OIDC client secret is a write-only argument: it is sent, never
+  stored, and needs Terraform or OpenTofu 1.11. The policy itself is in the state: protect the state like the policy.
 - **Token:** the tenant comes from the token. The super-admin token is refused.
 
 The reference is in [docs](docs/index.md).

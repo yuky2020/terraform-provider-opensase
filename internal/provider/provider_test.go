@@ -35,6 +35,9 @@ type fake struct {
 	policy    json.RawMessage
 	sites     map[string]site
 	retention retention
+	oidc      *oidc
+	saml      *saml
+	secrets   []string // the client secret of each write, "" when it was left out
 }
 
 func etagOf(b []byte) string {
@@ -87,6 +90,42 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "PUT" && p == "/retention":
 		_ = json.Unmarshal(body, &f.retention)
 		reply(200, f.retention)
+	case p == "/oidc" && r.Method == "PUT":
+		var v oidc
+		_ = json.Unmarshal(body, &v)
+		if f.saml != nil {
+			reply(409, map[string]string{"error": "SAML is configured"})
+			return
+		}
+		f.secrets = append(f.secrets, v.ClientSecret)
+		v.HasSecret = v.ClientSecret != "" || f.oidc != nil && f.oidc.HasSecret
+		v.ClientSecret, v.RedirectURL = "", "https://cp.example/callback"
+		f.oidc = &v
+		reply(200, v)
+	case p == "/oidc" && f.oidc == nil, p == "/saml" && f.saml == nil && r.Method != "PUT":
+		reply(404, map[string]string{"error": "not configured"})
+	case p == "/oidc" && r.Method == "DELETE":
+		f.oidc = nil
+		w.WriteHeader(204)
+	case p == "/oidc":
+		reply(200, f.oidc)
+	case p == "/saml" && r.Method == "PUT":
+		var v saml
+		_ = json.Unmarshal(body, &v)
+		if f.oidc != nil {
+			reply(409, map[string]string{"error": "OIDC is configured"})
+			return
+		}
+		v.IDPMetadataXML = strings.TrimSpace(v.IDPMetadataXML)
+		v.IDPEntityID, v.EntityID, v.ACSURL = "https://idp.example.com", "https://cp.example/sp", "https://cp.example/acs"
+		v.MetadataURL, v.SPCertificate = "https://cp.example/metadata", "PEM"
+		f.saml = &v
+		reply(200, v)
+	case p == "/saml" && r.Method == "DELETE":
+		f.saml = nil
+		w.WriteHeader(204)
+	case p == "/saml":
+		reply(200, f.saml)
 	case r.Method == "GET" && p == "/connectors":
 		reply(200, []connectorData{{ID: "c1", Name: "dc", Group: "datacenter"}})
 	case r.Method == "GET" && p == "/sites":
@@ -122,8 +161,16 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // edit changes the policy behind Terraform's back.
 func server(t *testing.T) (edit func(json string) func()) {
 	t.Helper()
+	call, _ := startServer(t)
+	return func(policy string) func() { return call(http.MethodPut, "/policy", policy) }
+}
+
+// startServer returns a function that calls the Admin API behind Terraform's back, and the fake
+// (nil with a real Control Plane).
+func startServer(t *testing.T) (call func(method, path, json string) func(), f *fake) {
+	t.Helper()
 	if os.Getenv("OPENSASE_ACC") == "" {
-		f := &fake{role: "tenant", policy: json.RawMessage(`{"defaultAction":"","rules":null}`), sites: map[string]site{}}
+		f = &fake{role: "tenant", policy: json.RawMessage(`{"defaultAction":"","rules":null}`), sites: map[string]site{}}
 		srv := httptest.NewTLSServer(f)
 		t.Cleanup(srv.Close)
 		ca := t.TempDir() + "/ca.pem"
@@ -134,21 +181,30 @@ func server(t *testing.T) (edit func(json string) func()) {
 		t.Setenv("OPENSASE_TOKEN", "good")
 		t.Setenv("OPENSASE_CA", ca)
 	}
-	return func(policy string) func() {
+	return func(method, path, body string) func() {
 		return func() {
-			ca, err := os.ReadFile(os.Getenv("OPENSASE_CA"))
-			if err != nil {
-				t.Fatal(err)
+			var in any
+			if body != "" {
+				in = json.RawMessage(body)
 			}
-			c, err := client.New(t.Context(), os.Getenv("OPENSASE_URL"), os.Getenv("OPENSASE_TOKEN"), ca)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := c.Do(t.Context(), http.MethodPut, "/policy", "", json.RawMessage(policy), nil); err != nil {
+			if _, err := testClient(t).Do(t.Context(), method, path, "", in, nil); err != nil {
 				t.Fatal(err)
 			}
 		}
+	}, f
+}
+
+func testClient(t *testing.T) *client.Client {
+	t.Helper()
+	ca, err := os.ReadFile(os.Getenv("OPENSASE_CA"))
+	if err != nil {
+		t.Fatal(err)
 	}
+	c, err := client.New(t.Context(), os.Getenv("OPENSASE_URL"), os.Getenv("OPENSASE_TOKEN"), ca)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
 }
 
 const (
