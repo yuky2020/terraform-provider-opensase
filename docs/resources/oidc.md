@@ -5,6 +5,7 @@ subcategory: ""
 description: |-
   Sign-in with an OpenID Connect provider, for the portal and for enrolling devices. Use at most one of opensase_oidc and opensase_saml per tenant, and only one of each. The token needs the role admin.
   Destroying the resource removes the sign-in: administrators and users can no longer use the identity provider until it is configured again. Keep a local administrator or an admin token as another way in.
+  With OpenSASE 1.3 or later, an apply fails when somebody changed the sign-in after the plan. An older Control Plane cannot tell, and the apply overwrites that change.
 ---
 
 # opensase_oidc (Resource)
@@ -12,6 +13,8 @@ description: |-
 Sign-in with an OpenID Connect provider, for the portal and for enrolling devices. Use at most one of `opensase_oidc` and `opensase_saml` per tenant, and only one of each. The token needs the role `admin`.
 
 Destroying the resource removes the sign-in: administrators and users can no longer use the identity provider until it is configured again. Keep a local administrator or an admin token as another way in.
+
+With OpenSASE 1.3 or later, an apply fails when somebody changed the sign-in after the plan. An older Control Plane cannot tell, and the apply overwrites that change.
 
 ## Example Usage
 

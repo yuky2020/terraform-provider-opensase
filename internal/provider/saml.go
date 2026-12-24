@@ -111,7 +111,7 @@ func (r *samlResource) Create(ctx context.Context, req resource.CreateRequest, r
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &m)...)
 	in, out := m.api(ctx, &resp.Diagnostics), saml{}
 	if !resp.Diagnostics.HasError() {
-		r.create(ctx, in, &out, &resp.Diagnostics)
+		r.create(ctx, in, &out, resp.Private, &resp.Diagnostics)
 	}
 	if !resp.Diagnostics.HasError() {
 		r.from(ctx, &m, out, &resp.Diagnostics)
@@ -126,7 +126,7 @@ func (r *samlResource) Read(ctx context.Context, req resource.ReadRequest, resp 
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if found := r.read(ctx, &out, &resp.Diagnostics); resp.Diagnostics.HasError() {
+	if found := r.read(ctx, &out, resp.Private, &resp.Diagnostics); resp.Diagnostics.HasError() {
 		return
 	} else if !found {
 		resp.State.RemoveResource(ctx)
@@ -141,7 +141,7 @@ func (r *samlResource) Update(ctx context.Context, req resource.UpdateRequest, r
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &m)...)
 	in, out := m.api(ctx, &resp.Diagnostics), saml{}
 	if !resp.Diagnostics.HasError() {
-		r.put(ctx, in, &out, &resp.Diagnostics)
+		r.update(ctx, in, &out, resp.Private, &resp.Diagnostics)
 	}
 	if !resp.Diagnostics.HasError() {
 		r.from(ctx, &m, out, &resp.Diagnostics)
